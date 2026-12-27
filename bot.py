@@ -140,14 +140,17 @@ def main():
             price = gamma_price(question, side)
         except Exception as e:
             print(symbol, "price err", e); continue
-        floor = 0.45 if symbol in tranche_map else 0.80
+        floor = 0.35 if symbol in tranche_map else 0.80
         if price is None or price > max_price or price < floor:
             print(symbol, "skip price", price); continue
         done = state["tranches"].get(symbol, 0)
         my_tranches = tranche_map.get(symbol, tranches)
         per_tranche = equity * frac / my_tranches
-        while done < my_tranches:
+        attempts = 0
+        while done < my_tranches and attempts < my_tranches + 10:
+            attempts += 1
             state["n"] += 1
+            json.dump(state, open(STATE, "w"))  # persist counter before POST: no id reuse
             body = {"client_order_id": f"mf1.{COMMIT8}.{state['n']}", "symbol": symbol,
                     "asset_class": "prediction", "side": "buy",
                     "notional": f"{per_tranche:.2f}", "type": "market",
@@ -157,6 +160,8 @@ def main():
             print(symbol, f"tranche {done + 1}/{my_tranches}", "price", price, "->",
                   status, order.get("status"), "filled", order.get("filled_qty"),
                   resp.get("code", ""))
+            if status == 409:
+                continue  # idempotency conflict: retry with fresh counter
             if status not in (200, 201, 202):
                 json.dump(state, open(STATE, "w"))
                 break
