@@ -74,9 +74,9 @@ CONCENTRATED = [
     # (Taiz NO was the opponents' cluster but is not listed on the venue;
     # orders are refused, so the same 0.81-0.94 favourite band is used.)
     ("ISRAEL_X_IRAN_CEASEFIRE_CONTINUES_THROUG_BF9688CC_YES.POLYMARKET",
-     "Israel x Iran ceasefire continues through January 31, 2027?", 0, 0.10, 0.86, 40),
+     "Israel x Iran ceasefire continues through January 31, 2027?", 0, 0.10, 0.86, 56),
     ("MIGUEL_DAZ_CANEL_OUT_AS_LEADER_OF_CUBA_BY_ACF2C3B8_NO.POLYMARKET",
-     "Miguel Díaz-Canel out as leader of Cuba by December 31?", 1, 0.04, 0.96, 24),
+     "Miguel Díaz-Canel out as leader of Cuba by December 31?", 1, 0.04, 0.96, 32),
     ("US_STRIKE_ON_CUBA_BY_DECEMBER_31_NO.POLYMARKET",
      "US strike on Cuba by December 31?", 1, 0.07, 0.92, 32),
 ]
