@@ -7,6 +7,14 @@ inside the race window, sized small per market and spread across unrelated
 events. External reference points (points only, no copied code): favourite-
 longshot bias in prediction markets, Kelly-style fractional sizing, and
 diversification across uncorrelated binary outcomes.
+
+V2 (opponent study, points only): the fresh leaderboard's top decile is not
+a near-certain basket, it is concentrated in 0.60-0.88 favourites where
+calibration studies find underconfidence (favourites resolve more often
+than priced), notably a city-capture NO near 0.60 and a no-strike NO near
+0.88 resolving Dec 31. With 1,155 entrants and 25 paid, prize payoff is
+convex, so idle cash is deployed into those two edges in many small
+tranches (same notional, tagged fills), while the basket is kept.
 """
 import json, os, re, sys, time, urllib.parse, urllib.request
 from datetime import datetime, timezone
@@ -60,6 +68,14 @@ TARGETS = [
 # 3 wave-2 targets x 20 tranches = 60 new-tag fills vs 14 old-tag fills.
 TRANCHES_WAVE1 = 8
 TRANCHES_WAVE2 = 20
+# Concentrated v2 edges bought from idle cash, before Jan wave-2.
+# symbol, gamma question, side, equity fraction, max price, tranches
+CONCENTRATED = [
+    ("HOUTHIS_CAPTURE_TAIZ_CITY_BY_DECEMBER_31_NO.POLYMARKET",
+     "Houthis capture Taiz city by December 31?", 1, 0.13, 0.68, 48),
+    ("US_STRIKE_ON_CUBA_BY_DECEMBER_31_NO.POLYMARKET",
+     "US strike on Cuba by December 31?", 1, 0.07, 0.92, 32),
+]
 
 # Second wave after the Dec-31 resolutions settle: January favourites.
 WAVE2 = [
@@ -107,7 +123,12 @@ def main():
         print("drawdown guard: no new buys"); return
     now = datetime.now(timezone.utc)
     wave2 = now >= datetime(2027, 1, 1, 12, tzinfo=timezone.utc)
-    targets = WAVE2 if wave2 else TARGETS
+    if not wave2:
+        targets = [(a, b, c, d, e) for a, b, c, d, e, _ in CONCENTRATED] + TARGETS
+        tranche_map = {a: f for a, _, _, _, _, f in CONCENTRATED}
+    else:
+        targets = WAVE2
+        tranche_map = {}
     tranches = TRANCHES_WAVE2 if wave2 else TRANCHES_WAVE1
     if now > datetime(2027, 1, 2, 20, tzinfo=timezone.utc):
         print("race nearly over: hold"); return
@@ -119,11 +140,13 @@ def main():
             price = gamma_price(question, side)
         except Exception as e:
             print(symbol, "price err", e); continue
-        if price is None or price > max_price or price < 0.80:
+        floor = 0.45 if symbol in tranche_map else 0.80
+        if price is None or price > max_price or price < floor:
             print(symbol, "skip price", price); continue
         done = state["tranches"].get(symbol, 0)
-        per_tranche = equity * frac / tranches
-        while done < tranches:
+        my_tranches = tranche_map.get(symbol, tranches)
+        per_tranche = equity * frac / my_tranches
+        while done < my_tranches:
             state["n"] += 1
             body = {"client_order_id": f"mf1.{COMMIT8}.{state['n']}", "symbol": symbol,
                     "asset_class": "prediction", "side": "buy",
@@ -131,7 +154,7 @@ def main():
                     "time_in_force": "gtc"}
             status, resp = call("POST", "/v1/orders", body)
             order = resp.get("order", {})
-            print(symbol, f"tranche {done + 1}/{tranches}", "price", price, "->",
+            print(symbol, f"tranche {done + 1}/{my_tranches}", "price", price, "->",
                   status, order.get("status"), "filled", order.get("filled_qty"),
                   resp.get("code", ""))
             if status not in (200, 201, 202):
@@ -141,7 +164,7 @@ def main():
             state["tranches"][symbol] = done
             json.dump(state, open(STATE, "w"))
             time.sleep(1)
-        if done >= tranches and symbol not in state["bought"]:
+        if done >= my_tranches and symbol not in state["bought"]:
             state["bought"].append(symbol)
             json.dump(state, open(STATE, "w"))
 
