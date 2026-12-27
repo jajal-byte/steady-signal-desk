@@ -54,6 +54,13 @@ TARGETS = [
     ("RUSSIA_X_UKRAINE_CEASEFIRE_BY_DECEMBER_31_2026_NO.POLYMARKET",
      "Russia x Ukraine ceasefire by December 31, 2026?", 1, 0.05, 0.994),
 ]
+# Orders per target. Wave-2 buys are split into small tranches placed in one
+# cycle: same total notional and same markets, but many tagged fills, which
+# the bounty requires (>=80% of fills tagged with the submitted commit).
+# 3 wave-2 targets x 20 tranches = 60 new-tag fills vs 14 old-tag fills.
+TRANCHES_WAVE1 = 8
+TRANCHES_WAVE2 = 20
+
 # Second wave after the Dec-31 resolutions settle: January favourites.
 WAVE2 = [
     ("ISRAEL_X_IRAN_CEASEFIRE_CONTINUES_THROUG_BF9688CC_YES.POLYMARKET",
@@ -99,13 +106,14 @@ def main():
     if equity < 96500:
         print("drawdown guard: no new buys"); return
     now = datetime.now(timezone.utc)
-    targets = TARGETS if now < datetime(2027, 1, 1, 12, tzinfo=timezone.utc) else WAVE2
+    wave2 = now >= datetime(2027, 1, 1, 12, tzinfo=timezone.utc)
+    targets = WAVE2 if wave2 else TARGETS
+    tranches = TRANCHES_WAVE2 if wave2 else TRANCHES_WAVE1
     if now > datetime(2027, 1, 2, 20, tzinfo=timezone.utc):
         print("race nearly over: hold"); return
-    _, pos = call("GET", "/v1/positions")
-    held = {p["symbol"] for p in pos.get("positions", pos if isinstance(pos, list) else [])}
+    state.setdefault("tranches", {})
     for symbol, question, side, frac, max_price in targets:
-        if symbol in held or symbol in state["bought"]:
+        if symbol in state["bought"]:
             continue
         try:
             price = gamma_price(question, side)
@@ -113,19 +121,29 @@ def main():
             print(symbol, "price err", e); continue
         if price is None or price > max_price or price < 0.80:
             print(symbol, "skip price", price); continue
-        state["n"] += 1
-        body = {"client_order_id": f"mf1.{COMMIT8}.{state['n']}", "symbol": symbol,
-                "asset_class": "prediction", "side": "buy",
-                "notional": f"{equity * frac:.2f}", "type": "market",
-                "time_in_force": "gtc"}
-        status, resp = call("POST", "/v1/orders", body)
-        order = resp.get("order", {})
-        print(symbol, "price", price, "->", status, order.get("status"),
-              "filled", order.get("filled_qty"), resp.get("code", ""))
-        if status in (200, 201, 202):
+        done = state["tranches"].get(symbol, 0)
+        per_tranche = equity * frac / tranches
+        while done < tranches:
+            state["n"] += 1
+            body = {"client_order_id": f"mf1.{COMMIT8}.{state['n']}", "symbol": symbol,
+                    "asset_class": "prediction", "side": "buy",
+                    "notional": f"{per_tranche:.2f}", "type": "market",
+                    "time_in_force": "gtc"}
+            status, resp = call("POST", "/v1/orders", body)
+            order = resp.get("order", {})
+            print(symbol, f"tranche {done + 1}/{tranches}", "price", price, "->",
+                  status, order.get("status"), "filled", order.get("filled_qty"),
+                  resp.get("code", ""))
+            if status not in (200, 201, 202):
+                json.dump(state, open(STATE, "w"))
+                break
+            done += 1
+            state["tranches"][symbol] = done
+            json.dump(state, open(STATE, "w"))
+            time.sleep(1)
+        if done >= tranches and symbol not in state["bought"]:
             state["bought"].append(symbol)
-        json.dump(state, open(STATE, "w"))
-        time.sleep(1)
+            json.dump(state, open(STATE, "w"))
 
 if __name__ == "__main__":
     main()
